@@ -1,0 +1,16 @@
+services:
+  cron-engine:
+    build: .
+    container_name: osee-learninghub-cron
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 0.5
+    env_file:
+      - .env
+    volumes:
+      - ./output:/app/output
+      - ./config:/app/config:ro
+    # Jalan di prioritas CPU rendah agar tidak membebani webapp Rust Axum / PostgreSQL
+    command: ["nice", "-n", "19", "python", "-m", "src.runner", "--schedule"]
+    # Untuk tes manual satu kali di VPS:
+    # docker compose run --rm cron-engine python -m src.runner --once --max-nodes 5

@@ -1,0 +1,9 @@
+# Contoh crontab Linux di VPS (alternatif selain Docker --schedule)
+# Pastikan venv & .env sudah dikonfigurasi di /opt/osee-learning-hub-cron-engine
+
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+CRON_TZ=Asia/Jakarta
+
+# Jalankan full pipeline setiap hari Minggu jam 02:00 WIB
+0 2 * * 0 cd /opt/osee-learning-hub-cron-engine && /opt/osee-learning-hub-cron-engine/.venv/bin/python -m src.runner --once >> /var/log/osee-cron.log 2>&1
