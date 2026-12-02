@@ -17,9 +17,10 @@ Dokumen ini ditujukan untuk developer pengelola **OSEE Learning Hub** (stack **R
 │ 2. SimpleWikipediaAdapter -> MediaWiki API (CC BY-SA 4.0 full text + attribution)      │
 │ 3. VOARSSAdapter          -> VOA Learning English RSS (Public Domain VOA + attribution)│
 │ 4. DOAJAdapter            -> DOAJ API v4 (Verified CC-licensed academic abstracts)     │
-│ 5. GutenbergAdapter       -> Gutendex API (Public Domain stories/fables)               │
+│ 5. Gutenberg & LibriVox  -> Gutendex & LibriVox API (Public Domain books & audiobooks) │
 │ 6. SIBIKemendikbudAdapter -> Katalog Resmi buku.kemdikbud.go.id (Official OER link)    │
 │ 7. BBCRSSAdapter          -> BBC RSS (STRICT link-only card: title + <=220 char teaser)│
+│ 8. Curated50CatalogAdapter-> 50 Sumber Terkurasi Tier 1-3 (`curated_50_sources.json`)  │
 └────────────────────────────────────────────────────────────────────────────────────────┘
         │
         ▼

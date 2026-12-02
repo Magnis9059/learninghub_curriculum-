@@ -19,11 +19,14 @@ TRUSTED_EDU_CHANNELS = {
     "BBC Learning English": 25,
     "VOA Learning English": 25,
     "TST Prep TOEFL": 20,
+    "TST Prep": 20,
     "IELTS Liz": 20,
     "Speak English With Vanessa": 15,
     "Learn English With TV Series": 15,
+    "JamesESL English Lessons (engVid)": 25,
     "TED-Ed": 20,
     "British Council": 25,
+    "Kampung Inggris LC": 15,
 }
 
 

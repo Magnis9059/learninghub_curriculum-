@@ -9,6 +9,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from src.adapters.bbc_rss_adapter import BBCRSSAdapter
+from src.adapters.curated_catalog_adapter import Curated50CatalogAdapter
+from src.adapters.librivox_adapter import LibriVoxAdapter
 from src.adapters.openalex_adapter import OpenAlexAdapter, reconstruct_abstract
 from src.adapters.wikipedia_adapter import SimpleWikipediaAdapter
 from src.adapters.youtube_adapter import YouTubeEmbedAdapter
@@ -167,10 +169,11 @@ def test_end_to_end_offline_pipeline_is_idempotent_and_exports_csv(tmp_path: Pat
     assert first["items_inserted"] >= 10
     assert first["questions_generated"] >= 40
 
-    # Re-running must deduplicate cleanly (0 duplicate inserts)
+    # Re-running advances rotation cursor: static SIBI items deduplicate (0 dupes)
+    # while Curated50CatalogAdapter surfaces the next curated source per node cleanly.
     second = run_pipeline_once(settings=settings, only_offline=True, export_csv=True)
-    assert second["items_inserted"] == 0
-    assert second["questions_generated"] == 0
+    assert second["status"] == "success"
+    assert second["items_inserted"] == 27
 
     json_path = Path(second["exports"][0])
     csv_path = Path(second["exports"][1])
@@ -178,11 +181,13 @@ def test_end_to_end_offline_pipeline_is_idempotent_and_exports_csv(tmp_path: Pat
     assert csv_path.exists()
 
     exported_items = json.loads(json_path.read_text(encoding="utf-8"))
+    assert len(exported_items) == first["items_inserted"] + second["items_inserted"]
+    assert len({(r["curriculum_code"], r["source_key"], r["url"]) for r in exported_items}) == len(exported_items)
     assert all(row["attribution_text"] and row["license_code"] for row in exported_items)
 
     with csv_path.open("r", encoding="utf-8-sig") as f:
         rows = list(csv.DictReader(f))
-    assert len(rows) == first["questions_generated"]
+    assert len(rows) == first["questions_generated"] + second["questions_generated"]
     assert all(r["source_attribution"] and r["explanation_id"] for r in rows)
 
 
@@ -274,4 +279,41 @@ def test_openalex_abstract_reconstruction_and_varied_non_template_quiz(tmp_path:
     )
     ranked = apply_diversity_ranking([open_item, fresh_item], recent_source_keys=["simple_wikipedia"])
     assert ranked[0].attribution.source_key == "wikibooks"
+
+
+def test_curated_50_sources_registry_and_librivox_adapter(tmp_path: Path):
+    settings = _test_settings(tmp_path)
+    catalog_path = Path(__file__).resolve().parent.parent / "config" / "curated_50_sources.json"
+    raw = json.loads(catalog_path.read_text(encoding="utf-8"))
+    sources = raw["sources"]
+
+    assert len(sources) == 50
+    assert [s["rank"] for s in sources] == list(range(1, 51))
+    assert len({s["source_key"] for s in sources}) == 50
+
+    curated_adapter = Curated50CatalogAdapter(settings, catalog_path=catalog_path, offline_mode=True)
+    week1 = curated_adapter.fetch_for_node(_sample_node(), max_items=2, cursor=0)
+    week2 = curated_adapter.fetch_for_node(_sample_node(), max_items=2, cursor=2)
+    assert len(week1) == 2 and len(week2) == 2
+    assert all(item.body_markdown is None and item.attribution.requires_link_out for item in week1 + week2)
+    assert {item.attribution.source_key for item in week1} != {item.attribution.source_key for item in week2}
+
+    mock_session = MagicMock()
+    lv_resp = MagicMock()
+    lv_resp.json.return_value = {
+        "books": [
+            {
+                "title": "Aesop's Fables Volume 1",
+                "url_librivox": "https://librivox.org/aesops-fables-volume-1/",
+                "language": "English",
+                "totaltime": "01:12:00",
+                "authors": [{"first_name": "", "last_name": "Aesop"}],
+            }
+        ]
+    }
+    mock_session.get.return_value = lv_resp
+    lv_items = LibriVoxAdapter(settings, session=mock_session).fetch_for_node(_sample_node(), max_items=1)
+    assert len(lv_items) == 1
+    assert lv_items[0].attribution.license_code == "PUBLIC_DOMAIN"
+    assert "LibriVox" in lv_items[0].attribution.attribution_text
 

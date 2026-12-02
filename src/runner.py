@@ -13,8 +13,10 @@ from apscheduler.schedulers.blocking import BlockingScheduler
 
 from src.adapters import (
     BBCRSSAdapter,
+    Curated50CatalogAdapter,
     DOAJAdapter,
     GutenbergAdapter,
+    LibriVoxAdapter,
     OpenAlexAdapter,
     SIBIKemendikbudAdapter,
     SimpleWikipediaAdapter,
@@ -51,13 +53,40 @@ def load_curriculum_nodes(map_path: Path, jenjang_filter: Optional[str] = None) 
     return nodes
 
 
+def sync_curated_50_registry(repo: CatalogRepository, catalog_path: Optional[Path] = None) -> int:
+    """Register all 50 curated masterplan sources in `discovered_sources`."""
+    path = catalog_path or (Path(__file__).resolve().parent.parent / "config" / "curated_50_sources.json")
+    if not path.exists():
+        return 0
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    added = 0
+    for src in raw.get("sources", []):
+        if src.get("acquisition_strategy") == "adapter_managed":
+            continue  # Handled by dedicated API adapters, avoid duplicate podcast crawling
+        ds = DiscoveredSource(
+            source_key=src["source_key"],
+            source_type="curated_rss" if src.get("rss_url") else "curated_directory",
+            title=src["name"],
+            feed_or_api_url=src.get("rss_url") or src["url"],
+            homepage_url=src["url"],
+            publisher_name=src["publisher"],
+            target_jenjang=",".join(src.get("target_jenjang", [])),
+            topic_tags=src.get("content_kinds", []),
+            license_code=src.get("license_code", "PROPRIETARY_LINK_ONLY"),
+            requires_link_out=bool(src.get("requires_link_out", True)),
+        )
+        if repo.upsert_discovered_source(ds):
+            added += 1
+    return added
+
+
 def build_adapters(
     settings: Settings,
     discovered_sources: Optional[list[DiscoveredSource]] = None,
     only_offline: bool = False,
 ) -> list[BaseSourceAdapter]:
     if only_offline:
-        return [SIBIKemendikbudAdapter(settings)]
+        return [SIBIKemendikbudAdapter(settings), Curated50CatalogAdapter(settings, offline_mode=True)]
 
     adapters: list[BaseSourceAdapter] = [
         SIBIKemendikbudAdapter(settings),
@@ -68,10 +97,14 @@ def build_adapters(
         BBCRSSAdapter(settings),
         DOAJAdapter(settings),
         GutenbergAdapter(settings),
+        LibriVoxAdapter(settings),
+        Curated50CatalogAdapter(settings),
         YouTubeEmbedAdapter(settings),
     ]
     if discovered_sources:
-        adapters.append(DiscoveredPodcastRSSAdapter(settings, discovered_sources))
+        rss_only = [s for s in discovered_sources if s.source_type == "podcast_rss"]
+        if rss_only:
+            adapters.append(DiscoveredPodcastRSSAdapter(settings, rss_only))
     return adapters
 
 
@@ -107,6 +140,7 @@ def run_pipeline_once(
     previous_runs = repo.count_cron_runs()
     run_id = repo.start_cron_run()
 
+    curated_synced = sync_curated_50_registry(repo)
     newly_discovered_count = 0
     if enable_discovery and not only_offline:
         agent = SourceDiscoveryAgent(settings)
@@ -201,6 +235,7 @@ def run_pipeline_once(
         summary = {
             "status": status,
             "nodes_processed": len(nodes),
+            "curated_50_synced": curated_synced,
             "new_sources_discovered": newly_discovered_count,
             "active_discovered_sources": len(active_discovered),
             "items_fetched": items_fetched,
